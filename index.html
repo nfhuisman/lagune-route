@@ -221,9 +221,16 @@ $("bReset").onclick=()=>{pushUndo();route=DRAFT.map(p=>p.slice());refresh();draw
 let watch=null,follow=false,me=null,acc=null,wake=null;
 $("bGps").onclick=()=>{if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null;$("bGps").classList.remove("on");if(me){map.removeLayer(me);map.removeLayer(acc);me=null}msg("GPS off.");return}
  if(!navigator.geolocation)return msg("This browser has no GPS access.");
- watch=navigator.geolocation.watchPosition(onPos,err=>msg("GPS error: "+err.message+" (allow location for this page)"),{enableHighAccuracy:true,maximumAge:3000,timeout:20000});
+ watch=navigator.geolocation.watchPosition(onPos,gpsErr,{enableHighAccuracy:true,maximumAge:3000,timeout:20000});
  $("bGps").classList.add("on");msg("Waiting for GPS fix…");
  if("wakeLock" in navigator)navigator.wakeLock.request("screen").then(w=>wake=w).catch(()=>{})};
+function gpsErr(err){let t;
+ if(location.protocol!=="https:")t="GPS blocked: open the app via https://nfhuisman.github.io/lagune-route/ (not as a file or preview).";
+ else if(window.top!==window.self)t="GPS blocked inside an embedded preview. Open https://nfhuisman.github.io/lagune-route/ directly in Chrome or Safari.";
+ else if(err.code===1)t="Location denied. Check BOTH: (1) phone settings: location on and allowed for your browser app; (2) site settings for nfhuisman.github.io. Then reload the page.";
+ else if(err.code===2)t="No GPS fix: go outside, switch location to high accuracy, wait a minute.";
+ else t="GPS timed out: go outside and tap Show my GPS again.";
+ msg(t);navigator.geolocation.clearWatch(watch);watch=null;$("bGps").classList.remove("on")}
 $("bFollow").onclick=()=>{follow=!follow;$("bFollow").classList.toggle("on",follow);if(follow&&me)map.setView(me.getLatLng(),Math.max(map.getZoom(),16))};
 function onPos(p){const ll=[p.coords.latitude,p.coords.longitude];
  if(!me){me=L.marker(ll,{icon:L.divIcon({className:"",html:'<div class="me"></div>',iconSize:[18,18],iconAnchor:[9,9]}),zIndexOffset:1000}).addTo(map);acc=L.circle(ll,{radius:p.coords.accuracy,color:"#1e88ff",weight:1,fillOpacity:.1}).addTo(map)}
