@@ -1,0 +1,8 @@
+{
+  "name": "Lagune côtière route",
+  "short_name": "Lagune",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0d3b3a",
+  "theme_color": "#0d3b3a"
+}

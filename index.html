@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d3b3a">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Lagune Côtière Route</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE practical field tool · IDEA a waterproof route card clipped over a satellite chart
+   PICTURE the satellite lagoon itself · COLOUR deep lagoon teal, sand, signal orange · TYPE system sans, tabular figures */
+:root{--deep:#0d3b3a;--sand:#f3ede2;--ink:#14201f;--mute:#5d6b69;--sig:#ff6a1a;--line:#d8d0c2;--card:#fffdf9}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--deep)}
+#map{position:fixed;inset:0;right:380px}
+#panel{position:fixed;top:0;right:0;bottom:0;width:380px;background:var(--sand);overflow-y:auto;padding:14px 16px calc(16px + env(safe-area-inset-bottom))}
+h1{font-size:19px;margin:0 0 2px;line-height:1.15}
+.sub{color:var(--mute);font-size:13px;margin:0 0 12px}
+.read{background:var(--deep);color:#fff;border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}
+.read .big{grid-column:1/-1;font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+.read .big small{font-size:14px;font-weight:500;opacity:.8}
+.read div span{display:block;font-size:12px;opacity:.7}
+.read div b{font-variant-numeric:tabular-nums;font-size:16px;white-space:nowrap}
+.warn{grid-column:1/-1;background:var(--sig);color:#fff;border-radius:6px;padding:4px 8px;font-size:13px;display:none}
+h2{font-size:14px;margin:16px 0 6px;color:var(--deep)}
+table{width:100%;border-collapse:collapse;font-size:13px;background:var(--card);border-radius:8px;overflow:hidden}
+td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{font-size:12px;color:var(--mute);display:block}
+input,select{width:100%;font:16px system-ui;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+button{font:600 14px system-ui;min-height:42px;padding:0 12px;border-radius:9px;border:1px solid var(--deep);background:var(--card);color:var(--deep);cursor:pointer}
+button.on{background:var(--sig);border-color:var(--sig);color:#fff}
+button:focus-visible,input:focus-visible{outline:3px solid var(--sig);outline-offset:1px}
+.note{font-size:12px;color:var(--mute);margin:6px 0 0}
+#msg{font-size:13px;margin-top:6px;color:var(--deep);min-height:1em}
+.boat{width:22px;height:22px;border-radius:50%;background:var(--sig);border:3px solid #fff;box-shadow:0 1px 6px #0008}
+.vtx{width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid var(--sig)}
+.stop{background:var(--card);border:2px solid var(--deep);border-radius:8px;padding:2px 6px;font:600 12px system-ui;white-space:nowrap;box-shadow:0 1px 4px #0006}
+.stop.night{background:var(--deep);color:#fff}
+.me{width:18px;height:18px;border-radius:50%;background:#1e88ff;border:3px solid #fff;box-shadow:0 0 0 6px #1e88ff44}
+.leaflet-container{background:#0d3b3a}
+@media(max-width:760px){#map{right:0;bottom:44vh}#panel{top:auto;width:auto;left:0;height:44vh;border-radius:14px 14px 0 0;box-shadow:0 -4px 16px #0005}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<aside id="panel">
+  <h1>Lagune côtière: Grand-Popo → Bab's Dock</h1>
+  <p class="sub">Drag the orange marker along the route. Route traced in Google Earth. Fine-tune it in Edit mode if needed.</p>
+
+  <div class="read" aria-live="polite">
+    <div class="big" id="rKm">0.0 <small>km from start</small></div>
+    <div><span>Remaining to end</span><b id="rRem">–</b></div>
+    <div><span>Next stop</span><b id="rNext">–</b></div>
+    <div><span>Day / stage</span><b id="rDay">–</b></div>
+    <div><span>Arrival at this point</span><b id="rEta">–</b></div>
+    <div><span>Heading here</span><b id="rHdg">–</b></div>
+    <div><span>Wind here</span><b id="rWind">–</b></div>
+    <div class="warn" id="rWarn"></div>
+  </div>
+
+  <h2>Stages</h2>
+  <table><thead><tr><th>Day</th><th>From → to</th><th class="n">km</th><th class="n">Time</th><th class="n">Arrive</th></tr></thead><tbody id="stages"></tbody></table>
+  <p class="note" id="sun"></p>
+
+  <h2>Boat and day settings</h2>
+  <div class="grid">
+    <div><label for="boat">Boat</label><select id="boat"><option value="4.5">Canoe, relaxed (4.5 km/h)</option><option value="6">Canoe, fit pair (6 km/h)</option><option value="7">Sailing canoe, good breeze (7 km/h)</option><option value="3.5">Loaded / with child (3.5 km/h)</option><option value="x">Custom</option></select></div>
+    <div><label for="spd">Moving speed, km/h</label><input id="spd" type="number" step="0.1" min="1" max="20" value="4.5"></div>
+    <div><label for="start">Daily start time</label><input id="start" type="time" value="07:00"></div>
+    <div><label for="rest">Breaks, min per hour</label><input id="rest" type="number" min="0" max="40" value="10"></div>
+    <div><label for="date">Trip start date</label><input id="date" type="date"></div>
+    <div><label for="wind">Wind from, degrees</label><input id="wind" type="number" min="0" max="359" value="210"></div>
+  </div>
+  <p class="note">Default wind 210° is the typical SW afternoon sea breeze on this coast. Mornings are often calmer. Currents near the Bouche du Roy and the Aho channel can be strong and are not modelled.</p>
+
+  <h2>Tools</h2>
+  <div class="btns">
+    <button id="bGps">Show my GPS</button>
+    <button id="bFollow">Follow me</button>
+    <button id="bEdit">Edit route</button>
+    <button id="bUndo">Undo</button>
+  </div>
+  <p class="note" id="editHelp" hidden>Edit mode: drag white dots to move points. Tap the map to insert a point on the nearest segment. Tap a dot twice quickly to delete it. Changes are saved in this browser.</p>
+  <h2>Route file and offline</h2>
+  <div class="btns">
+    <button id="bExp">Download GPX</button>
+    <button id="bCopy">Copy GPX</button>
+    <button id="bImp">Import GPX/KML</button>
+    <button id="bReset">Reset route</button>
+    <button id="bOff">Save map offline</button>
+  </div>
+  <input id="file" type="file" accept=".gpx,.kml,.xml" hidden>
+  <div id="msg"></div>
+  <p class="note">Satellite: Esri World Imagery. "Save map offline" stores satellite tiles along a 1 km wide corridor around the route (zoom 12–17). This only works when the page is opened from a website address (https), not as a local file.</p>
+</aside>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+// ---- Draft data (approximate; to be refined on satellite) ----
+const DRAFT=[[6.28672,1.810636],[6.286827,1.810946],[6.286299,1.811928],[6.28525,1.814704],[6.285273,1.815608],[6.285853,1.819722],[6.286423,1.823602],[6.287865,1.827159],[6.288037,1.831315],[6.286755,1.834844],[6.284178,1.839023],[6.283482,1.84379],[6.284287,1.848652],[6.287141,1.856589],[6.289379,1.866991],[6.292231,1.887956],[6.293663,1.890978],[6.294165,1.895885],[6.296012,1.902712],[6.296086,1.905443],[6.296345,1.915714],[6.297536,1.919545],[6.300094,1.937622],[6.300979,1.940621],[6.301454,1.947367],[6.302654,1.953739],[6.302269,1.957796],[6.307125,1.962918],[6.308454,1.968839],[6.307576,1.979882],[6.308142,1.987294],[6.309546,1.992818],[6.310364,1.994562],[6.310396,1.997153],[6.311608,2.001573],[6.309955,2.003577],[6.309848,2.004803],[6.310787,2.008185],[6.311747,2.013735],[6.311154,2.015527],[6.312014,2.017052],[6.312373,2.01792],[6.312135,2.02024],[6.312548,2.021733],[6.313099,2.023266],[6.313249,2.024453],[6.313024,2.024978],[6.313665,2.026307],[6.314332,2.026866],[6.31463,2.027491],[6.315156,2.028079],[6.315222,2.029078],[6.31556,2.029627],[6.315501,2.030299],[6.315709,2.03118],[6.314735,2.035165],[6.315549,2.033604],[6.31569,2.031935],[6.315685,2.031099],[6.315507,2.030322],[6.315548,2.029626],[6.315224,2.029087],[6.315146,2.028053],[6.314538,2.027423],[6.314325,2.026897],[6.313617,2.026234],[6.31302,2.024996],[6.313171,2.024361],[6.313083,2.023222],[6.312078,2.020248],[6.312365,2.017916],[6.311195,2.01552],[6.31175,2.01364],[6.31117,2.010229],[6.312437,2.008691],[6.314408,2.010062],[6.315145,2.014946],[6.316293,2.016704],[6.31841,2.018269],[6.319948,2.020781],[6.32198,2.022041],[6.323029,2.024487],[6.322828,2.026114],[6.321766,2.027983],[6.32293,2.030463],[6.323569,2.033557],[6.325643,2.040535],[6.327425,2.049375],[6.32541,2.055956],[6.325435,2.063777],[6.32443,2.071607],[6.326805,2.077543],[6.32883,2.07969],[6.3307,2.082228],[6.331404,2.084201],[6.331465,2.085494],[6.330666,2.086904],[6.331375,2.089685],[6.330687,2.091031],[6.329601,2.091408],[6.327845,2.091237],[6.327455,2.09284],[6.328757,2.097167],[6.329585,2.099558],[6.332475,2.102285],[6.332769,2.103757],[6.330847,2.105986],[6.330583,2.106938],[6.330886,2.108477],[6.334545,2.109223],[6.336866,2.110887],[6.33675,2.112246],[6.337208,2.113554],[6.338398,2.117319],[6.337893,2.117719],[6.335584,2.11871],[6.334983,2.121442],[6.335597,2.126056],[6.337079,2.130576],[6.336021,2.136494],[6.336913,2.140472],[6.339429,2.142428],[6.341787,2.150301],[6.340624,2.153983],[6.341341,2.156005],[6.340812,2.163967],[6.341344,2.165858],[6.341104,2.169854],[6.338767,2.173457],[6.339321,2.175739],[6.341185,2.177521],[6.342708,2.179479],[6.343472,2.184708],[6.342554,2.190031],[6.343655,2.191492],[6.344753,2.192209],[6.344568,2.196068],[6.34649,2.202247],[6.34701,2.204932],[6.346706,2.206189],[6.34687,2.208107],[6.346732,2.214873],[6.345777,2.223682],[6.348654,2.234815],[6.347524,2.237073],[6.347506,2.242758],[6.347998,2.245861],[6.346758,2.248143],[6.346854,2.249205],[6.348099,2.25016],[6.350356,2.255997],[6.35013,2.260602],[6.349441,2.263264],[6.351598,2.266687],[6.350773,2.266921],[6.350647,2.269746],[6.349651,2.271202],[6.348539,2.270797],[6.348106,2.269522],[6.347818,2.268081]];
+const STOPS=[
+ {name:"Put-in Grand-Popo",ll:[6.28672, 1.810636],night:false},
+ {name:"Casa del Papa (night 1)",ll:[6.314597,2.035322],night:true},
+ {name:"Bab's Dock (end)",ll:[6.34777,2.268136],night:false}];
+const HAZ=[
+ {ll:[6.3001,1.9376],t:"Approx. area of the Bouche du Roy (Mono mouth to the sea, to the south). Strong tidal currents: stay in the lagoon."},
+ {ll:[6.3076,1.9799],t:"Approx. Aho channel junction (to Lac Ahémé) near Djondji. Current and dredging reported."},
+ {ll:[6.3087,2.0087],t:"Casa del Papa side channel: your route goes in to the hotel and back out here (about 2.8 km each way)."}];
+
+const $=id=>document.getElementById(id);
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let route=store.get("lag_route2")||DRAFT.map(p=>p.slice());
+let undo=[];
+const settings=store.get("lag_set");
+if(settings)for(const k of ["spd","start","rest","date","wind","boat"])if(settings[k]!=null)$(k).value=settings[k];
+if(!$("date").value){const d=new Date();$("date").value=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
+
+// ---- Geometry ----
+const R=6371000,rad=Math.PI/180;
+function hav(a,b){const dLa=(b[0]-a[0])*rad,dLo=(b[1]-a[1])*rad;const h=Math.sin(dLa/2)**2+Math.cos(a[0]*rad)*Math.cos(b[0]*rad)*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function brg(a,b){const y=Math.sin((b[1]-a[1])*rad)*Math.cos(b[0]*rad),x=Math.cos(a[0]*rad)*Math.sin(b[0]*rad)-Math.sin(a[0]*rad)*Math.cos(b[0]*rad)*Math.cos((b[1]-a[1])*rad);return (Math.atan2(y,x)/rad+360)%360}
+let cum=[];
+function calcCum(){cum=[0];for(let i=1;i<route.length;i++)cum.push(cum[i-1]+hav(route[i-1],route[i]))}
+// nearest point on route: returns {d: along-route m, ll, off: m, seg}
+function snap(ll,pref){let best={off:1e12},cands=[];const k=Math.cos(ll[0]*rad);
+ for(let i=0;i<route.length-1;i++){const a=route[i],b=route[i+1];
+  const ax=a[1]*k,ay=a[0],bx=b[1]*k,by=b[0],px=ll[1]*k,py=ll[0];
+  const dx=bx-ax,dy=by-ay,L=dx*dx+dy*dy;let t=L?((px-ax)*dx+(py-ay)*dy)/L:0;t=Math.max(0,Math.min(1,t));
+  const q=[a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])];const off=hav(ll,q);
+  const c={off,ll:q,seg:i,d:cum[i]+t*(cum[i+1]-cum[i])};cands.push(c);if(off<best.off)best=c}
+ if(pref!=null){const near=cands.filter(c=>c.off<best.off+40);near.sort((a,b)=>Math.abs(a.d-pref)-Math.abs(b.d-pref));return near[0]}
+ return best}
+function atDist(d){d=Math.max(0,Math.min(cum[cum.length-1],d));let i=0;while(i<cum.length-2&&cum[i+1]<d)i++;const t=(d-cum[i])/((cum[i+1]-cum[i])||1);const a=route[i],b=route[i+1];return {ll:[a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])],seg:i}}
+
+// ---- Sun (NOAA approximation), local time UTC+1 ----
+function sunTimes(dateStr,lat,lon){const d=new Date(dateStr+"T12:00:00Z");const N=Math.floor((d-Date.UTC(d.getUTCFullYear(),0,0))/864e5);
+ const g=2*Math.PI/365*(N-1);const eq=229.18*(0.000075+0.001868*Math.cos(g)-0.032077*Math.sin(g)-0.014615*Math.cos(2*g)-0.040849*Math.sin(2*g));
+ const dec=0.006918-0.399912*Math.cos(g)+0.070257*Math.sin(g)-0.006758*Math.cos(2*g)+0.000907*Math.sin(2*g)-0.002697*Math.cos(3*g)+0.00148*Math.sin(3*g);
+ const ha=Math.acos(Math.cos(90.833*rad)/(Math.cos(lat*rad)*Math.cos(dec))-Math.tan(lat*rad)*Math.tan(dec))/rad;
+ const rise=720-4*(lon+ha)-eq+60,set=720-4*(lon-ha)-eq+60;return {rise,set}}
+const hm=m=>{m=Math.round(m);return `${String(Math.floor(m/60)%24).padStart(2,"0")}:${String(m%60).padStart(2,"0")}`};
+const dur=m=>`${Math.floor(m/60)}h${String(Math.round(m%60)).padStart(2,"0")}`;
+const km=m=>(m/1000).toFixed(1)+" km";
+
+// ---- Map ----
+const map=L.map("map",{zoomControl:true}).setView([6.315,2.06],11);
+const sat=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,maxNativeZoom:18,crossOrigin:true,attribution:"Imagery © Esri, Maxar, Earthstar Geographics"}).addTo(map);
+const labels=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",{maxZoom:19,maxNativeZoom:18,crossOrigin:true});
+const osm=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors"});
+L.control.layers({"Satellite":sat,"OpenStreetMap":osm},{"Place names":labels}).addTo(map);
+L.control.scale({imperial:false}).addTo(map);
+
+const line=L.polyline(route,{color:"#ff6a1a",weight:4,opacity:.95}).addTo(map);
+const done=L.polyline([],{color:"#fff",weight:4,opacity:.9,dashArray:"6 6"}).addTo(map);
+for(const s of STOPS)L.marker(s.ll,{icon:L.divIcon({className:"",html:`<div class="stop${s.night?" night":""}">${s.name}</div>`,iconSize:null,iconAnchor:[0,26]})}).addTo(map);
+for(const h of HAZ)L.circleMarker(h.ll,{radius:8,color:"#ffd400",weight:3,fillColor:"#000",fillOpacity:.5}).bindPopup(h.t).addTo(map);
+const boat=L.marker(route[0],{draggable:true,icon:L.divIcon({className:"",html:'<div class="boat"></div>',iconSize:[22,22],iconAnchor:[11,11]})}).addTo(map);
+let boatD=0;
+boat.on("drag",e=>{const s=snap([e.latlng.lat,e.latlng.lng],boatD);boat.setLatLng(s.ll);boatD=s.d;readout()});
+map.fitBounds(line.getBounds(),{padding:[20,20]});
+
+// ---- Stages & readout ----
+function stopDists(){return STOPS.map(s=>snap(s.ll).d)}
+function cfg(){return {v:+$("spd").value||4.5,start:(()=>{const [h,m]=$("start").value.split(":").map(Number);return h*60+(m||0)})(),rest:+$("rest").value||0,wind:+$("wind").value||0}}
+function travelMin(m,c){const mov=m/1000/c.v*60;return mov*(1+c.rest/60)}
+function stages(){const sd=stopDists(),out=[];let from=0,day=1,fromName=STOPS[0].name;
+ for(let i=1;i<STOPS.length;i++){if(STOPS[i].night||i===STOPS.length-1){out.push({day,a:from,b:sd[i],from:fromName,to:STOPS[i].name});from=sd[i];fromName=STOPS[i].name;day++}}
+ return out}
+function renderStages(){const c=cfg(),st=stages(),sun=sunTimes($("date").value,6.33,2.1);
+ $("stages").innerHTML=st.map(s=>{const t=travelMin(s.b-s.a,c),arr=c.start+t;const late=arr>sun.set-30;
+  return `<tr><td>${s.day}</td><td>${esc(s.from.replace(/ \(.*\)/,""))} → ${esc(s.to.replace(/ \(.*\)/,""))}</td><td class="n">${((s.b-s.a)/1000).toFixed(1)}</td><td class="n">${dur(t)}</td><td class="n"${late?' style="color:#c62828;font-weight:700"':""}>${hm(arr)}</td></tr>`}).join("")
+  +`<tr><td></td><td><b>Total</b></td><td class="n"><b>${(cum[cum.length-1]/1000).toFixed(1)}</b></td><td class="n">${dur(travelMin(cum[cum.length-1],c))}</td><td></td></tr>`;
+ $("sun").textContent=`On ${$("date").value}: sunrise ${hm(sun.rise)}, sunset ${hm(sun.set)} (approx., Ouidah). Arrival times in red are within 30 min of sunset.`}
+function pointOfSail(h,w){const a=Math.abs(((w-h)%360+540)%360-180);
+ if(a<45)return "headwind (no-go for sail)";if(a<70)return "close-hauled";if(a<110)return "beam reach / crosswind";if(a<150)return "broad reach";return "tailwind / running"}
+function readout(){const c=cfg(),total=cum[cum.length-1],sd=stopDists(),st=stages(),sun=sunTimes($("date").value,6.33,2.1);
+ $("rKm").innerHTML=`${(boatD/1000).toFixed(1)} <small>km from start</small>`;
+ $("rRem").textContent=km(total-boatD);
+ let ni=sd.findIndex((d,i)=>i>0&&d>boatD+5);if(ni<0)ni=STOPS.length-1;
+ $("rNext").textContent=`${km(Math.max(0,sd[ni]-boatD))} · ${STOPS[ni].name.replace(/ \(.*\)/,"")}`;
+ const s=st.find(s=>boatD<=s.b+1)||st[st.length-1];
+ const arr=c.start+travelMin(boatD-s.a,c);
+ $("rDay").textContent=`Day ${s.day}, ${km(boatD-s.a)} in`;
+ $("rEta").textContent=`${hm(arr)} (day ${s.day})`;
+ const p=atDist(boatD),h=brg(route[p.seg],route[p.seg+1]);
+ $("rHdg").textContent=`${Math.round(h)}° ${["N","NE","E","SE","S","SW","W","NW"][Math.round(h/45)%8]}`;
+ $("rWind").textContent=pointOfSail(h,c.wind);
+ const w=$("rWarn");if(arr>sun.set-30){w.style.display="block";w.textContent=arr>sun.set?"You would arrive here after sunset.":"Arriving close to sunset."}else w.style.display="none";
+ const di=[];for(let i=0;i<=p.seg;i++)di.push(route[i]);di.push(p.ll);done.setLatLngs(di)}
+function esc(t){return String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function refresh(){calcCum();line.setLatLngs(route);boatD=Math.min(boatD,cum[cum.length-1]);boat.setLatLng(atDist(boatD).ll);renderStages();readout();store.set("lag_route2",route)}
+
+for(const id of ["spd","start","rest","date","wind"])$(id).addEventListener("input",()=>{if(id==="spd")$("boat").value="x";saveSet();renderStages();readout()});
+$("boat").addEventListener("change",()=>{if($("boat").value!=="x")$("spd").value=$("boat").value;saveSet();renderStages();readout()});
+function saveSet(){store.set("lag_set",{spd:$("spd").value,start:$("start").value,rest:$("rest").value,date:$("date").value,wind:$("wind").value,boat:$("boat").value})}
+
+// ---- Edit mode ----
+let editing=false,vtx=L.layerGroup().addTo(map),lastTap={i:-1,t:0};
+function pushUndo(){undo.push(route.map(p=>p.slice()));if(undo.length>50)undo.shift()}
+function drawVtx(){vtx.clearLayers();if(!editing)return;
+ route.forEach((p,i)=>{const m=L.marker(p,{draggable:true,icon:L.divIcon({className:"",html:'<div class="vtx"></div>',iconSize:[12,12],iconAnchor:[6,6]})});
+  m.on("dragstart",pushUndo);m.on("drag",e=>{route[i]=[+e.latlng.lat.toFixed(6),+e.latlng.lng.toFixed(6)];line.setLatLngs(route)});
+  m.on("dragend",()=>{refresh();drawVtx()});
+  m.on("click",()=>{const now=Date.now();if(lastTap.i===i&&now-lastTap.t<600&&route.length>2){pushUndo();route.splice(i,1);refresh();drawVtx()}lastTap={i,t:now}});
+  vtx.addLayer(m)})}
+map.on("click",e=>{if(!editing)return;const ll=[+e.latlng.lat.toFixed(6),+e.latlng.lng.toFixed(6)];pushUndo();
+ const s=snap(ll);const de=hav(ll,route[route.length-1]),ds=hav(ll,route[0]);
+ if(s.seg===route.length-2&&de<s.off*1.2&&s.d>cum[cum.length-1]-1)route.push(ll);else if(s.seg===0&&s.d<1&&ds<s.off*1.2)route.unshift(ll);else route.splice(s.seg+1,0,ll);
+ refresh();drawVtx()});
+$("bEdit").onclick=()=>{editing=!editing;$("bEdit").classList.toggle("on",editing);$("editHelp").hidden=!editing;drawVtx()};
+$("bUndo").onclick=()=>{if(!undo.length)return msg("Nothing to undo.");route=undo.pop();refresh();drawVtx()};
+$("bReset").onclick=()=>{pushUndo();route=DRAFT.map(p=>p.slice());refresh();drawVtx();msg("Traced route restored (Undo to go back).")};
+
+// ---- GPS ----
+let watch=null,follow=false,me=null,acc=null,wake=null;
+$("bGps").onclick=()=>{if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null;$("bGps").classList.remove("on");if(me){map.removeLayer(me);map.removeLayer(acc);me=null}msg("GPS off.");return}
+ if(!navigator.geolocation)return msg("This browser has no GPS access.");
+ watch=navigator.geolocation.watchPosition(onPos,err=>msg("GPS error: "+err.message+" (allow location for this page)"),{enableHighAccuracy:true,maximumAge:3000,timeout:20000});
+ $("bGps").classList.add("on");msg("Waiting for GPS fix…");
+ if("wakeLock" in navigator)navigator.wakeLock.request("screen").then(w=>wake=w).catch(()=>{})};
+$("bFollow").onclick=()=>{follow=!follow;$("bFollow").classList.toggle("on",follow);if(follow&&me)map.setView(me.getLatLng(),Math.max(map.getZoom(),16))};
+function onPos(p){const ll=[p.coords.latitude,p.coords.longitude];
+ if(!me){me=L.marker(ll,{icon:L.divIcon({className:"",html:'<div class="me"></div>',iconSize:[18,18],iconAnchor:[9,9]}),zIndexOffset:1000}).addTo(map);acc=L.circle(ll,{radius:p.coords.accuracy,color:"#1e88ff",weight:1,fillOpacity:.1}).addTo(map)}
+ me.setLatLng(ll);acc.setLatLng(ll).setRadius(p.coords.accuracy);if(follow)map.panTo(ll);
+ const s=snap(ll,boatD);boatD=s.d;boat.setLatLng(s.ll);readout();
+ const sp=p.coords.speed!=null?(p.coords.speed*3.6).toFixed(1)+" km/h":"–";
+ msg(`GPS ±${Math.round(p.coords.accuracy)} m · speed ${sp} · ${s.off<60?"on route":Math.round(s.off)+" m off route"}`)}
+
+// ---- GPX in/out ----
+function gpx(){const pts=route.map(p=>`<trkpt lat="${p[0]}" lon="${p[1]}"/>`).join("\n");const wpt=STOPS.map(s=>`<wpt lat="${s.ll[0]}" lon="${s.ll[1]}"><name>${esc(s.name)}</name></wpt>`).join("\n");
+ return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Lagune route tool" xmlns="http://www.topografix.com/GPX/1/1">\n${wpt}\n<trk><name>Lagune cotiere Grand-Popo - Babs Dock</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`}
+$("bExp").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([gpx()],{type:"application/gpx+xml"}));a.download="lagune-route.gpx";document.body.appendChild(a);a.click();a.remove();msg("GPX downloaded.")};
+$("bCopy").onclick=()=>{navigator.clipboard.writeText(gpx()).then(()=>msg("GPX copied to clipboard."),()=>msg("Copy refused by the browser."))};
+$("bImp").onclick=()=>$("file").click();
+$("file").onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=await f.text();const x=new DOMParser().parseFromString(t,"application/xml");let pts=[];
+ x.querySelectorAll("trkpt,rtept").forEach(n=>pts.push([+n.getAttribute("lat"),+n.getAttribute("lon")]));
+ if(!pts.length){const c=[...x.getElementsByTagName("coordinates")].map(n=>n.textContent).sort((a,b)=>b.length-a.length)[0];if(c)pts=c.trim().split(/\s+/).map(s=>{const [lo,la]=s.split(",").map(Number);return [la,lo]}).filter(p=>!isNaN(p[0]))}
+ if(pts.length<2)return msg("No track or line found in that file.");pushUndo();route=pts.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)]);refresh();drawVtx();map.fitBounds(line.getBounds());msg(`Imported ${pts.length} points (Undo to go back).`);e.target.value=""};
+
+// ---- Offline tiles (needs https + service worker) ----
+function tilesFor(){const urls=new Set();const T="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/";
+ for(let z=12;z<=17;z++){const n=2**z,buf=z>=15?600:1500;
+  for(let d=0;d<=cum[cum.length-1];d+=100){const ll=atDist(d).ll;const dLa=buf/111320,dLo=buf/(111320*Math.cos(ll[0]*rad));
+   for(const la of [ll[0]-dLa,ll[0],ll[0]+dLa])for(const lo of [ll[1]-dLo,ll[1],ll[1]+dLo]){
+    const x=Math.floor((lo+180)/360*n),y=Math.floor((1-Math.log(Math.tan(la*rad)+1/Math.cos(la*rad))/Math.PI)/2*n);urls.add(`${T}${z}/${y}/${x}`)}}}
+ return [...urls]}
+$("bOff").onclick=async()=>{if(!("serviceWorker" in navigator)||location.protocol!=="https:")return msg("Offline saving needs the page on an https address (see the setup notes). As a local file it can only show the map online.");
+ const list=tilesFor();msg(`Preparing ${list.length} tiles (about ${Math.round(list.length*0.02)} MB)…`);
+ const reg=await navigator.serviceWorker.register("sw.js");await navigator.serviceWorker.ready;
+ const ch=new MessageChannel();ch.port1.onmessage=e=>msg(e.data.done?`Offline map saved: ${e.data.ok} tiles (${e.data.fail} failed). Keep this page installed on your home screen.`:`Saving tiles… ${e.data.n}/${list.length}`);
+ (reg.active||navigator.serviceWorker.controller).postMessage({type:"cache",urls:list},[ch.port2]);
+ if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()};
+if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
+
+let mt;function msg(t){$("msg").textContent=t;clearTimeout(mt);mt=setTimeout(()=>{if(watch===null)$("msg").textContent=""},9000)}
+refresh();
+}
+</script>
+</body>
+</html>
