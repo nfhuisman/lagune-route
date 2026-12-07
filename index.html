@@ -48,10 +48,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sig);outline-of
 .vtx{width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid var(--sig)}
 .stop{background:var(--card);border:2px solid var(--deep);border-radius:8px;padding:2px 6px;font:600 12px system-ui;white-space:nowrap;box-shadow:0 1px 4px #0006}
 .stop.night{background:var(--deep);color:#fff}
-.exit{width:14px;height:14px;border-radius:3px;background:#2e9d5b;border:2px solid #fff;box-shadow:0 1px 4px #0008}
 .me{width:18px;height:18px;border-radius:50%;background:#1e88ff;border:3px solid #fff;box-shadow:0 0 0 6px #1e88ff44}
-.ex{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid var(--line);font-size:13px}
-.ex button{min-height:32px;padding:0 10px}
 .leaflet-container{background:#0d3b3a}
 @media(max-width:760px){#map{right:0;bottom:46vh}#panel{top:auto;width:auto;left:0;height:46vh;border-radius:14px 14px 0 0;box-shadow:0 -4px 16px #0005}#live{right:10px;left:52px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -78,7 +75,6 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sig);outline-of
     <div><span>Planned arrival here</span><b id="rEta">–</b></div>
     <div><span>Heading here</span><b id="rHdg">–</b></div>
     <div><span>Wind here</span><b id="rWind">–</b></div>
-    <div><span>Nearest exit</span><b id="rExit">–</b></div>
     <div><span>Tide at sea now</span><b id="rTide">–</b></div>
     <div class="warn" id="rWarn"></div>
   </div>
@@ -115,19 +111,6 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sig);outline-of
     <div><label for="offlim">Off-route alarm, m</label><input id="offlim" type="number" min="30" max="500" value="80"></div>
   </div>
   <p class="note">The default wind of 210° is the usual south-westerly afternoon sea breeze. Currents are not modelled.</p>
-
-  <h2>Safety</h2>
-  <div class="grid">
-    <div><label for="phone">Shore contact phone</label><input id="phone" type="tel" placeholder="+229 …"></div>
-    <div><label for="exName">New exit name</label><input id="exName" placeholder="e.g. Ouidah jetty"></div>
-  </div>
-  <div class="btns">
-    <button id="bSms" class="primary">Text my position</button>
-    <button id="bShare">Share position…</button>
-    <button id="bAddEx">Add exit at marker</button>
-  </div>
-  <p class="note">Exits are places where you can get off the water and reach a road. Add them where you know one exists, or import pins from Google Earth (points in a KML file become exits). The green squares on the map are exits.</p>
-  <div id="exList"></div>
 
   <h2>Recorded track</h2>
   <div class="box" id="trkBox">No track recorded yet.</div>
@@ -173,10 +156,9 @@ const T0=Date.UTC(2026,11,31,23),DJ=(Date.UTC(2027,0,1)-Date.UTC(2000,0,1,12))/8
 const $=id=>document.getElementById(id);
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 let route=store.get("lag_route2")||DRAFT.map(p=>p.slice());
-let exits=store.get("lag_exits")||[];
 let track=store.get("lag_track")||[];
 let undo=[];
-const SETK=["spd","start","rest","date","wind","boat","lag","offlim","phone"];
+const SETK=["spd","start","rest","date","wind","boat","lag","offlim"];
 const settings=store.get("lag_set");
 if(settings)for(const k of SETK)if(settings[k]!=null)$(k).value=settings[k];
 const nowWAT=()=>new Date(Date.now()+36e5); // use getUTC* for WAT
@@ -235,7 +217,6 @@ const done=L.polyline([],{color:"#fff",weight:4,opacity:.9,dashArray:"6 6"}).add
 const trkLine=L.polyline(track.map(p=>[p[0],p[1]]),{color:"#1e88ff",weight:3,opacity:.9}).addTo(map);
 for(const s of STOPS)L.marker(s.ll,{icon:L.divIcon({className:"",html:`<div class="stop${s.night?" night":""}">${s.name}</div>`,iconSize:null,iconAnchor:[0,26]})}).addTo(map);
 for(const h of HAZ)L.circleMarker(h.ll,{radius:8,color:"#ffd400",weight:3,fillColor:"#000",fillOpacity:.5}).bindPopup(h.t).addTo(map);
-const exLayer=L.layerGroup().addTo(map);
 const boat=L.marker(route[0],{draggable:true,icon:L.divIcon({className:"",html:'<div class="boat"></div>',iconSize:[22,22],iconAnchor:[11,11]})}).addTo(map);
 let boatD=0;
 boat.on("drag",e=>{const s=snap([e.latlng.lat,e.latlng.lng],boatD);boat.setLatLng(s.ll);boatD=s.d;readout()});
@@ -255,8 +236,6 @@ function renderStages(){const c=cfg(),st=stages(),sun=sunTimes($("date").value,6
  $("sun").textContent=`On ${$("date").value}: sunrise ${hm(sun.rise)}, sunset ${hm(sun.set)} (approx., Ouidah). Red arrival times are within 30 min of sunset.`}
 function pointOfSail(h,w){const a=Math.abs(((w-h)%360+540)%360-180);
  if(a<45)return "headwind";if(a<70)return "close-hauled";if(a<110)return "crosswind (beam)";if(a<150)return "broad reach";return "tailwind"}
-function nearestExit(){const all=[...STOPS.map(s=>({name:short(s.name),ll:s.ll})),...exits];let best=null;
- for(const e of all){const d=snap(e.ll).d,diff=d-boatD;if(!best||Math.abs(diff)<Math.abs(best.diff))best={name:e.name,diff}}return best}
 function readout(){const c=cfg(),total=cum[cum.length-1],sd=stopDists(),st=stages(),sun=sunTimes($("date").value,6.33,2.1);
  $("rKm").innerHTML=`${(boatD/1000).toFixed(1)} <small>km from start</small>`;
  $("rRem").textContent=km(total-boatD);
@@ -266,7 +245,6 @@ function readout(){const c=cfg(),total=cum[cum.length-1],sd=stopDists(),st=stage
  $("rDay").textContent=`Day ${s.day}, ${km(boatD-s.a)} in`;$("rEta").textContent=`${hm(arr)} (day ${s.day})`;
  const p=atDist(boatD),h=brg(route[p.seg],route[p.seg+1]);
  $("rHdg").textContent=`${Math.round(h)}° ${["N","NE","E","SE","S","SW","W","NW"][Math.round(h/45)%8]}`;$("rWind").textContent=pointOfSail(h,c.wind);
- const ne=nearestExit();$("rExit").textContent=ne?`${esc(ne.name)}, ${km(Math.abs(ne.diff))} ${ne.diff>=0?"ahead":"back"}`:"–";
  const w=$("rWarn");if(watch===null&&arr>sun.set-30){w.style.display="block";w.textContent=arr>sun.set?"Planned arrival here is after sunset.":"Planned arrival here is close to sunset."}else if(watch===null)w.style.display="none";
  const di=[];for(let i=0;i<=p.seg;i++)di.push(route[i]);di.push(p.ll);done.setLatLngs(di);
  return {ni,sd,s,arr,sun}}
@@ -292,8 +270,8 @@ function tideNow(){const t=tideNowT(),ex=textremes(t,t+8),n=ex[0];if(!n)return;
 // ===== Refresh =====
 function refresh(){calcCum();line.setLatLngs(route);boatD=Math.min(boatD,cum[cum.length-1]);boat.setLatLng(atDist(boatD).ll);
  dMouth=snap(MOUTH).d;alertPts=ALERTS.flatMap(a=>passes(a.ll,80).map((d,i)=>({d,msg:a.msgs[Math.min(i,a.msgs.length-1)],fired:false})));
- renderStages();renderTide();renderExits();readout();store.set("lag_route2",route)}
-for(const id of ["spd","start","rest","date","wind","lag","offlim","phone"])$(id).addEventListener("input",()=>{if(id==="spd")$("boat").value="x";saveSet();renderStages();renderTide();readout()});
+ renderStages();renderTide();readout();store.set("lag_route2",route)}
+for(const id of ["spd","start","rest","date","wind","lag","offlim"])$(id).addEventListener("input",()=>{if(id==="spd")$("boat").value="x";saveSet();renderStages();renderTide();readout()});
 $("boat").addEventListener("change",()=>{if($("boat").value!=="x")$("spd").value=$("boat").value;saveSet();renderStages();renderTide();readout()});
 
 // ===== Alerts =====
@@ -354,18 +332,6 @@ let clrArm=0;$("bTrkClr").onclick=()=>{if(Date.now()-clrArm>4000){clrArm=Date.no
 const iso=t=>new Date(t).toISOString();
 $("bTrkGpx").onclick=()=>{if(!track.length)return msg("No track to export.");download("lagune-track.gpx",`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Lagune route tool" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>Lagune trip ${iso(track[0][2]).slice(0,10)}</name><trkseg>\n${track.map(p=>`<trkpt lat="${p[0]}" lon="${p[1]}"><time>${iso(p[2])}</time></trkpt>`).join("\n")}\n</trkseg></trk>\n</gpx>\n`)};
 
-// ===== Safety: share position, exits =====
-function posText(){const ll=lastFix?lastFix.ll:atDist(boatD).ll,age=lastFix?Math.round((Date.now()-lastFix.t)/6e4):null;
- return `Lagune trip: we are at ${ll[0].toFixed(5)}, ${ll[1].toFixed(5)} https://maps.google.com/?q=${ll[0].toFixed(5)},${ll[1].toFixed(5)} · km ${(boatD/1000).toFixed(1)} of ${(cum[cum.length-1]/1000).toFixed(1)} · ${hm(nowMin())}${lastFix?` (GPS ±${Math.round(lastFix.acc)} m, ${age} min ago)`:" (no GPS fix: planned position)"}`}
-$("bSms").onclick=()=>{const n=$("phone").value.replace(/[^\d+]/g,"");location.href=`sms:${n}?&body=${encodeURIComponent(posText())}`};
-$("bShare").onclick=()=>{const t=posText();if(navigator.share)navigator.share({text:t}).catch(()=>{});else navigator.clipboard.writeText(t).then(()=>msg("Position copied: paste it into any app."),()=>msg(t))};
-function renderExits(){exLayer.clearLayers();
- for(const e of exits)L.marker(e.ll,{icon:L.divIcon({className:"",html:'<div class="exit"></div>',iconSize:[14,14],iconAnchor:[7,7]})}).bindPopup("Exit: "+esc(e.name)).addTo(exLayer);
- $("exList").innerHTML=exits.length?exits.map((e,i)=>`<div class="ex"><span>${esc(e.name)} · km ${(snap(e.ll).d/1000).toFixed(1)}</span><button data-i="${i}">Remove</button></div>`).join(""):'<p class="note">No extra exits yet. Put-in, Casa del Papa and Bab\'s Dock count as exits.</p>'}
-$("exList").onclick=e=>{const i=e.target.dataset.i;if(i==null)return;exits.splice(+i,1);store.set("lag_exits",exits);renderExits();readout()};
-$("bAddEx").onclick=()=>{const name=$("exName").value.trim()||`Exit ${exits.length+1}`;const ll=lastFix&&watch!==null?lastFix.ll:[boat.getLatLng().lat,boat.getLatLng().lng];
- exits.push({name,ll:[+ll[0].toFixed(6),+ll[1].toFixed(6)]});store.set("lag_exits",exits);$("exName").value="";renderExits();readout();msg(`Exit "${name}" added.`)};
-
 // ===== Edit mode =====
 let editing=false,vtx=L.layerGroup().addTo(map),lastTap={i:-1,t:0};
 function pushUndo(){undo.push(route.map(p=>p.slice()));if(undo.length>50)undo.shift()}
@@ -385,21 +351,18 @@ $("bReset").onclick=()=>{pushUndo();route=DRAFT.map(p=>p.slice());refresh();draw
 
 // ===== Route GPX in/out =====
 function download(name,text){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"application/gpx+xml"}));a.download=name;document.body.appendChild(a);a.click();a.remove();msg(name+" downloaded.")}
-function gpx(){const pts=route.map(p=>`<trkpt lat="${p[0]}" lon="${p[1]}"/>`).join("\n");const wpt=[...STOPS.map(s=>({name:short(s.name),ll:s.ll})),...exits].map(s=>`<wpt lat="${s.ll[0]}" lon="${s.ll[1]}"><name>${esc(s.name)}</name></wpt>`).join("\n");
+function gpx(){const pts=route.map(p=>`<trkpt lat="${p[0]}" lon="${p[1]}"/>`).join("\n");const wpt=STOPS.map(s=>({name:short(s.name),ll:s.ll})).map(s=>`<wpt lat="${s.ll[0]}" lon="${s.ll[1]}"><name>${esc(s.name)}</name></wpt>`).join("\n");
  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Lagune route tool" xmlns="http://www.topografix.com/GPX/1/1">\n${wpt}\n<trk><name>Lagune cotiere Grand-Popo - Babs Dock</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`}
 $("bExp").onclick=()=>download("lagune-route.gpx",gpx());
 $("bCopy").onclick=()=>{navigator.clipboard.writeText(gpx()).then(()=>msg("GPX copied to clipboard."),()=>msg("Copy refused by the browser."))};
 $("bImp").onclick=()=>$("file").click();
 $("file").onchange=async e=>{const f=e.target.files[0];if(!f)return;const x=new DOMParser().parseFromString(await f.text(),"application/xml");let pts=[];
  x.querySelectorAll("trkpt,rtept").forEach(n=>pts.push([+n.getAttribute("lat"),+n.getAttribute("lon")]));
- const pm=[...x.getElementsByTagName("Placemark")];let added=0;
- if(!pts.length){const lines=pm.map(p=>p.getElementsByTagName("LineString")[0]).filter(Boolean).map(l=>l.getElementsByTagName("coordinates")[0].textContent).sort((a,b)=>b.length-a.length);
+
+ if(!pts.length){const lines=[...x.getElementsByTagName("Placemark")].map(p=>p.getElementsByTagName("LineString")[0]).filter(Boolean).map(l=>l.getElementsByTagName("coordinates")[0].textContent).sort((a,b)=>b.length-a.length);
   if(lines[0])pts=lines[0].trim().split(/\s+/).map(s=>{const [lo,la]=s.split(",").map(Number);return [la,lo]}).filter(p=>!isNaN(p[0]))}
- for(const p of pm){const pt=p.getElementsByTagName("Point")[0];if(!pt)continue;const [lo,la]=pt.getElementsByTagName("coordinates")[0].textContent.trim().split(",").map(Number);
-  const name=(p.getElementsByTagName("name")[0]||{}).textContent||"Exit";if(/casa|bab/i.test(name))continue;exits.push({name,ll:[+la.toFixed(6),+lo.toFixed(6)]});added++}
- if(added)store.set("lag_exits",exits);
  if(pts.length>=2){pushUndo();route=pts.map(p=>[+p[0].toFixed(6),+p[1].toFixed(6)]);map.fitBounds(L.polyline(route).getBounds())}
- refresh();drawVtx();msg(`${pts.length>=2?`Imported route (${pts.length} points). `:""}${added?`${added} exit point(s) added.`:""}`||"Nothing usable found in that file.");e.target.value=""};
+ refresh();drawVtx();msg(pts.length>=2?`Imported route (${pts.length} points).`:"No route line found in that file.");e.target.value=""};
 
 // ===== Offline tiles =====
 const TILEROOT="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/";
